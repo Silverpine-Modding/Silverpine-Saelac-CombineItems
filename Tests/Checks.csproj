@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CombineItems.Checks</AssemblyName>
+    <Game>$(MSBuildProjectDirectory)\..\..\..</Game>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CombineItems.csproj" />
+    <ProjectReference Include="..\..\AcaciaUnlocked\Tests\Isolation\Isolation.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="$(Game)\BepInEx\core\BepInEx.dll;$(Game)\BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(Game)\Silverpine_Data\Managed\Assembly-CSharp.dll;$(Game)\Silverpine_Data\Managed\UnityEngine*.dll;$(Game)\Silverpine_Data\Managed\Unity.TextMeshPro.dll" Private="false" />
+  </ItemGroup>
+</Project>
