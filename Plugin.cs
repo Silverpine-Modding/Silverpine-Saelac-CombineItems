@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CombineItems;
 
-[BepInPlugin(Id, "Combine Items", "1.0.0")]
+[BepInPlugin(Id, "Combine Items", "1.1.0")]
 [BepInDependency("Saelac.Silverpine.ModdingTools", "1.15.1")]
 public sealed class Plugin : BaseUnityPlugin
 {

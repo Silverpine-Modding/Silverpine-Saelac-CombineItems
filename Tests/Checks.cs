@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace CombineItems.Tests;
 
-[BepInPlugin("silverpine.combineitems.checks", "Combine Items checks", "1.0.0")]
+[BepInPlugin("silverpine.combineitems.checks", "Combine Items checks", "1.1.0")]
 [BepInDependency(Plugin.Id)]
 public sealed class Checks : BaseUnityPlugin
 {
@@ -202,6 +202,7 @@ public sealed class Checks : BaseUnityPlugin
         GameObject Window() => GameObject.Find("Combine Items Canvas");
         Button Choice(string label) => Window().GetComponentsInChildren<Button>()
             .Single(b => b.GetComponentInChildren<TextMeshProUGUI>().text == label);
+        bool Shows(string text) => Window().GetComponentsInChildren<TextMeshProUGUI>().Any(t => t.text == text);
         void Preview(string name, params Item[] items)
         {
             scenario = name;
@@ -230,12 +231,31 @@ public sealed class Checks : BaseUnityPlugin
             for (int i = 0; i < 6; i++) yield return null;
             Snapshot("picker", use);
         }
-        scenario = "2x star blade";
+        scenario = "Hammer";
         int count = pack.items.Count;
         pack.maxItems = count;
         use.onClick.Invoke();
         yield return null;
-        Check(Window() && Choice("Combine").interactable && pack.items.Count == count && player.IsInputBlocked(), "Preview without spending");
+        Check(Window() && Shows("Hammer") && Choice("Combine").interactable && pack.items.Count == count && player.IsInputBlocked(), "Preview without spending");
+        var previewWindow = Window();
+        var regenerate = Choice("Regenerate");
+        var commit = Choice("Combine");
+        var originalPack = pack.items.ToArray();
+        int controls = Window().GetComponentsInChildren<Transform>(true).Length;
+        pending = new TaskCompletionSource<string>();
+        scenario = "delay";
+        regenerate.onClick.Invoke();
+        regenerate.onClick.Invoke();
+        commit.onClick.Invoke();
+        Check(prompts.Count == 2 && prompts.First() == prompts.Last() && Shows("Hammer") &&
+            !regenerate.interactable && !commit.interactable && Choice("Cancel").interactable &&
+            pack.items.SequenceEqual(originalPack), "Regenerate repeats the same recipe once and blocks overlapping requests and commits");
+        scenario = "2x star blade";
+        pending.SetResult(scenario);
+        yield return null;
+        Check(Window() == previewWindow && Shows("Star Blade") && !Shows("Hammer") && regenerate.interactable &&
+            commit.interactable && controls == Window().GetComponentsInChildren<Transform>(true).Length &&
+            pack.items.SequenceEqual(originalPack), "Replacement updates a single preview without spending or reopening the picker");
         if (screenshots)
         {
             Snapshot("preview", Choice("Combine"));
@@ -245,13 +265,17 @@ public sealed class Checks : BaseUnityPlugin
         Check(prompts.Any(q => q.StartsWith("Categories:")) && prompts.Any(q => q.StartsWith("Items:")) &&
             prompts.All(q => !q.Contains("Ritual Dagger")) &&
             prompts.Any(q => q.Contains("quality levels") && q.Contains("Star Blade") && !q.Contains("None is giving")), "Native matching, quality and recipe context");
-        var commit = Choice("Combine");
+        scenario = "";
+        regenerate.onClick.Invoke();
+        Check(Shows("Star Blade") && regenerate.interactable && commit.interactable && pack.items.SequenceEqual(originalPack),
+            "Failed regeneration preserves the previous result and both actions");
         commit.onClick.Invoke();
         commit.onClick.Invoke();
         var sword = pack.items.Single(i => i.name == "Star Blade");
         Check(pack.items.Count == count - 2 && pack.ContainsItem(spare) && !pack.ContainsItem(ore1) &&
             !pack.ContainsItem(ore2) && !pack.ContainsItem(ring) && player.IsItemEquipped(worn) &&
-            !player.IsInputBlocked(), "Exact copies exchanged once in a full inventory");
+            !player.IsInputBlocked() && pack.items.All(i => i == sword || originalPack.Contains(i)),
+            "Only the last successful result is granted for the selected copies in a full inventory");
         Item saved = sword.DeepClone();
         Check(saved.GetItemComponent<ItemComponent_MeleeWeapon>().Quality == Quality.Superior &&
             saved.GetItemComponent<ItemComponent_Enchantment>().enchantmentType == ItemComponent_Enchantment.EnchantmentType.Warding &&
@@ -260,6 +284,12 @@ public sealed class Checks : BaseUnityPlugin
         yield return null;
         Preview("Hammer", plank, nails);
         Check(prompts.Count == 1, "Exact template keeps native description");
+        scenario = "Moonlit Letter";
+        Choice("Regenerate").onClick.Invoke();
+        scenario = "Orchard Cake";
+        Choice("Regenerate").onClick.Invoke();
+        Check(Shows("Orchard Cake") && !Shows("Moonlit Letter") && prompts.Count(q => q == prompts.First()) == 3 &&
+            Window().GetComponentsInChildren<Transform>(true).Length == controls, "Multiple rerolls reuse controls across tool, letter and food results");
         Choice("Cancel").onClick.Invoke();
         Check(pack.ContainsItem(plank) && pack.ContainsItem(nails) && !player.IsInputBlocked(), "Cancel preview keeps ingredients");
         Preview("Hammer", plank, nails);
@@ -285,7 +315,20 @@ public sealed class Checks : BaseUnityPlugin
         Choice("Cancel").onClick.Invoke();
         pending.SetResult("Iron Sword");
         yield return null;
+        while (ActionQueue.Instance.turnBeingProcessed) yield return null;
         Check(!Window() && pack.ContainsItem(plank) && prompts.Count == 1 && !player.IsInputBlocked(), "Late model answer ignored after cancel");
+        Preview("Hammer", plank, nails);
+        pending = new TaskCompletionSource<string>();
+        scenario = "delay";
+        Choice("Regenerate").onClick.Invoke();
+        Choice("Cancel").onClick.Invoke();
+        Check(!Window() && !player.IsInputBlocked(), "Cancelling regeneration releases the input block immediately");
+        pending.SetResult("Iron Sword");
+        yield return null;
+        // On the next frame the game may independently block input for a turn.
+        while (ActionQueue.Instance.turnBeingProcessed) yield return null;
+        Check(!Window() && pack.ContainsItem(plank) && pack.ContainsItem(nails) && prompts.Count == 2 && !player.IsInputBlocked(),
+            "Cancel during regeneration discards a late result without spending");
         Preview("Hammer", plank, nails);
         SerializationManager.loadingSave = true;
         yield return null;
@@ -298,6 +341,12 @@ public sealed class Checks : BaseUnityPlugin
         pack.RemoveItem(nails);
         Choice("Combine").onClick.Invoke();
         Check(pack.ContainsItem(plank) && !player.IsInputBlocked(), "Missing ingredient aborts exchange");
+        pack.TryAddItem(nails);
+        Preview("Hammer", plank, nails);
+        pack.RemoveItem(nails);
+        Choice("Regenerate").onClick.Invoke();
+        Check(!Window() && prompts.Count == 1 && pack.ContainsItem(plank) && !player.IsInputBlocked(),
+            "Missing ingredient prevents a new inference request");
         pack.TryAddItem(nails);
         model.apiMode = true;
         Preview("Moonlit Letter", plank, nails);

@@ -1,4 +1,4 @@
-# Combine Items 1.0.0
+# Combine Items 1.1.0
 
 Combine inventory items into one new item using Silverpine’s NPC generation system. Open the player Actions menu or radial wheel to start. No NPC, workbench or recipe pack is required.
 
@@ -11,7 +11,8 @@ Requires Silverpine 1.7.3, BepInEx 5, [Modding Tools 1.15.1 or later](https://gi
 1. Open **Actions** in the inventory or open the player radial wheel. Choose **Combine Items**.
 2. Select at least two items. Each row represents one copy. Click a selected row again to remove it from the recipe. Unequip gear before using it. Sticky items, hidden items, house keys and shed keys are excluded.
 3. Choose **Preview**. Silverpine sends the ingredients to its configured model. This can take several requests and use API quota. The prompt includes item names, counts, descriptions, quality, enchantments and details an NPC could see, including letter contents.
-4. Review the result. **Combine** consumes just the selected copies and puts one item in your inventory. **Cancel** or the close-menu key keeps the ingredients. An inference request already in progress can still finish after cancellation.
+4. Choose **Regenerate** to try again with the same items. Each attempt runs the full generation process and can use more API quota. The new preview replaces the old one only after a successful attempt. The model may return a similar or identical result.
+5. **Combine** consumes just the selected copies and puts the displayed result in your inventory. **Cancel** or the close-menu key keeps the ingredients. An inference request already in progress can still finish after cancellation.
 
 You can close the inventory before pressing Preview without making any requests. A failed generation or a change in inventory that prevents the exchange leaves the remaining ingredients in place.
 

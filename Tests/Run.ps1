@@ -53,7 +53,8 @@ if (!$process.WaitForExit(100000)) {
 $lines = Get-Content -LiteralPath (Join-Path $root 'checks.txt')
 $lines
 if ($process.ExitCode -ne 0 -or $lines[-1] -ne 'PASSED') { throw "Checks failed." }
-$evidence = [IO.Directory]::CreateDirectory((Join-Path $parent 'CombineItems-1.0.0-validation')).FullName
+$version = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\CombineItems.csproj') -Raw)).Project.PropertyGroup.Version
+$evidence = [IO.Directory]::CreateDirectory((Join-Path $parent "CombineItems-$version-validation")).FullName
 $mode = if ($WithMods) { 'with-mods' } else { 'native' }
 Copy-Item -LiteralPath (Join-Path $root 'checks.txt') -Destination (Join-Path $evidence "$mode.txt")
 if ($Screenshots) {

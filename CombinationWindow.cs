@@ -18,10 +18,11 @@ internal sealed class CombinationWindow : MonoBehaviour
     private Inventory inventory;
     private List<Item> inputs;
     private Item result;
-    private bool blocked, closed;
+    private bool blocked, closed, generating;
     private Transform panel;
-    private Button template, confirm, cancel;
-    private TextMeshProUGUI title, body, caption;
+    private Button template, confirm, regenerate;
+    private TextMeshProUGUI title, body, stats, caption;
+    private Image icon;
 
     internal static void Open(Player player, Inventory inventory, List<Item> inputs)
     {
@@ -66,12 +67,19 @@ internal sealed class CombinationWindow : MonoBehaviour
         Label($"Ingredients ({inputs.Count})", 177, 34, 26, true);
         Label(ItemGeneration.Ingredients(inputs), 118, 84, 27, false);
         body = Label("", 0, 134, 30, false);
+        stats = Label("", -92, 34, 23, false);
+        icon = new GameObject("Result", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        icon.transform.SetParent(panel, false);
+        icon.preserveAspect = true;
+        icon.enabled = false;
+        Place(icon.transform, -295, 0, 108, 108);
         caption = Label("Your items stay in your inventory until you confirm.", -150, 54, 24, true);
-        cancel = ModUi.CloneButton(template, panel, "Cancel", Close);
+        var cancel = ModUi.CloneButton(template, panel, "Cancel", Close);
+        regenerate = ModUi.CloneButton(template, panel, "Regenerate", Generate);
         confirm = ModUi.CloneButton(template, panel, "Combine", Commit);
-        Place(cancel.transform, 0, -230, 300, 66);
-        Place(confirm.transform, 165, -230, 300, 66);
-        confirm.gameObject.SetActive(false);
+        Place(cancel.transform, -252, -230, 232, 66);
+        Place(regenerate.transform, 0, -230, 232, 66);
+        Place(confirm.transform, 252, -230, 232, 66);
     }
 
     private TextMeshProUGUI Label(string text, float y, float height, float size, bool accent)
@@ -100,48 +108,72 @@ internal sealed class CombinationWindow : MonoBehaviour
 
     private async void Generate()
     {
+        if (closed || generating) return;
+        generating = true;
+        confirm.interactable = regenerate.interactable = false;
         try
         {
-            var item = await ItemGeneration.Generate(inputs, stage => body.text = stage, cancellation.Token);
-            if (closed || !this) return;
-            if (!Exchange.CanUse(player, inventory, inputs)) { Close(); return; }
+            if (!CheckIngredients()) return;
+            if (!InferenceServerSetupHandler.Instance || !InferenceServerSetupHandler.Instance.modelLoaded)
+                throw new InvalidOperationException("No AI model is loaded.");
 
+            // Keep the last successful preview intact until its replacement is ready.
+            var progress = result == null ? body : caption;
+            var item = await ItemGeneration.Generate(inputs, stage => progress.text = stage, cancellation.Token);
+            if (closed || !this || !CheckIngredients()) return;
+            ShowResult(item);
             result = item;
-            title.text = item.name;
-            var quality = item.GetItemComponent<IQualityItemComponent>();
-            var magic = item.GetItemComponent<ItemComponent_Enchantment>();
-            string traits = (quality == null ? "" : quality.Quality + " ") + item.itemCategory;
-            if (magic != null) traits += " of " + magic.enchantmentType;
-            string details = item.GetItemComponent<ItemComponent_Letter>()?.GetNPCVisibleAdditionString() ?? item.description;
-            body.text = traits + (string.IsNullOrEmpty(details) ? "" : "\n" + details);
-            var sprite = item.Sprite;
-            if (sprite)
-            {
-                var icon = new GameObject("Result", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-                icon.transform.SetParent(panel, false);
-                icon.preserveAspect = true;
-                icon.sprite = sprite;
-                Place(icon.transform, -295, 0, 108, 108);
-                Place(body.transform, 65, 0, 598, 134);
-            }
-            Label($"Value {item.GetFinalValue()} gold      Bulk {item.bulk:0.##}", -92, 34, 23, false);
-            caption.text = $"Use these {inputs.Count} items to make {item.name}?";
-            Place(cancel.transform, -165, -230, 300, 66);
-            confirm.gameObject.SetActive(true);
         }
         catch (OperationCanceledException) when (closed) { }
         catch (Exception error)
         {
             if (closed || !this) return;
             Plugin.Log.LogError("Item generation failed. " + error);
+            if (result != null)
+            {
+                caption.text = "Regeneration failed. Try again or combine the previous result.";
+                return;
+            }
             Close();
             Plugin.Notify("Could not generate an item. Your ingredients were kept.");
         }
+        finally
+        {
+            generating = false;
+            if (!closed && this) confirm.interactable = regenerate.interactable = result != null;
+        }
+    }
+
+    private bool CheckIngredients()
+    {
+        if (Exchange.CanUse(player, inventory, inputs)) return true;
+        Close();
+        Plugin.Notify("The selected ingredients are no longer available.");
+        return false;
+    }
+
+    private void ShowResult(Item item)
+    {
+        var quality = item.GetItemComponent<IQualityItemComponent>();
+        var magic = item.GetItemComponent<ItemComponent_Enchantment>();
+        string traits = (quality == null ? "" : quality.Quality + " ") + item.itemCategory;
+        if (magic != null) traits += " of " + magic.enchantmentType;
+        string details = item.GetItemComponent<ItemComponent_Letter>()?.GetNPCVisibleAdditionString() ?? item.description;
+        var sprite = item.Sprite;
+        int value = item.GetFinalValue();
+
+        title.text = item.name;
+        body.text = traits + (string.IsNullOrEmpty(details) ? "" : "\n" + details);
+        icon.sprite = sprite;
+        icon.enabled = sprite != null;
+        Place(body.transform, sprite ? 65 : 0, 0, sprite ? 598 : 742, 134);
+        stats.text = $"Value {value} gold      Bulk {item.bulk:0.##}";
+        caption.text = $"Use these {inputs.Count} items to make {item.name}?";
     }
 
     private void Commit()
     {
-        if (closed || result == null || !confirm.interactable) return;
+        if (closed || generating || result == null || !confirm.interactable) return;
         confirm.interactable = false;
         bool added = false;
         try { added = Exchange.Commit(player, inventory, inputs, result); }
